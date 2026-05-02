@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+node_modules/
+frontend/dist/
+*.egg-info/
+.env
+# Archived / legacy tree (not part of runtime; keep out of search and accidental commits)
+data.old/
+# Large generated trees under ./data/ (see docs/README.md)
+/data/app/
+/data/postgres/
+*.db-journal
+.DS_Store

@@ -1,0 +1,1 @@
+Bundled as status-running-relay.gif. Replace by copying your GIF over frontend/public/status-running-relay.gif.

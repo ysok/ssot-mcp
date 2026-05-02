@@ -1,0 +1,184 @@
+# ssot-mcp — from repo root: copy `.env.example` to `.env`, then `podman-compose up --build` (see README).
+# Do not use a directory named `./.env` (e.g. from an old bind-mount of a missing file). Compose may error:
+#   "parsing file .../.env: ... is a directory" — fix: rm -rf .env && cp .env.example .env
+# `init-data-dirs` runs `scripts/podman-compose-init.sh` (mkdir host ./data/*; requires regular file ./.env).
+# `api`/`worker` wait on init so `./.env` exists before their bind mount. podman-compose may not reliably honor
+# `depends_on: service_completed_successfully` (github.com/containers/podman-compose/issues/1330).
+# Plain `podman-compose build` does not run the init step for running containers.
+# API/worker: UBI 10 (`deploy/app.Dockerfile`, Python 3.12, AppStream sqlite for Chroma). Frontend: UBI 9 Node + nginx.
+# GPU: api+worker use `nvidia.com/gpu=all` — remove `devices` / `NVIDIA_*` if no GPU.
+
+services:
+  # Creates host ./data/*; requires host ./.env (see scripts/podman-compose-init.sh).
+  # Rootless Podman: do not chown numeric 1000:1000 here —
+  # that maps to subuid on the host (e.g. 100999) while postgres uses userns keep-id (real host uid).
+  # mkdir as container root creates dirs owned by your host user. If dirs were created by an old chown,
+  # fix once: podman unshare chown -R "$(id -u):$(id -g)" ./data/postgres ./data/app
+  init-data-dirs:
+    image: docker.io/library/alpine:3.20
+    volumes:
+      - ./data:/data
+      - .:/repo:ro
+    command: ["sh", "/repo/scripts/podman-compose-init.sh"]
+    restart: "no"
+
+  postgres:
+    image: docker.io/library/postgres:15
+    # Rootless Podman: map your host UID/GID into the container so files under ./data/postgres
+    # are owned by you (readable in the IDE). Set SSOT_MCP_POSTGRES_UID/GID in .env to match
+    # `id -u` / `id -g` if not 1000:1000. If your engine rejects keep-id (some Docker setups),
+    # remove the `userns_mode` line and chown the data dir to the UID the container maps to.
+    userns_mode: keep-id
+    user: "${SSOT_MCP_POSTGRES_UID:-1000}:${SSOT_MCP_POSTGRES_GID:-1000}"
+    environment:
+      POSTGRES_USER: repo
+      POSTGRES_PASSWORD: repo
+      POSTGRES_DB: repo
+    volumes:
+      # Prefect server DB — bind mount under project dir (survives `compose down` without -v)
+      - ./data/postgres:/var/lib/postgresql/data
+    depends_on:
+      init-data-dirs:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repo -d repo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  prefect:
+    image: docker.io/prefecthq/prefect:2-latest
+    command: prefect server start --host 0.0.0.0
+    ports:
+      # Bind all interfaces so LAN clients can reach Prefect UI (e.g. http://192.168.0.20:4200)
+      - "0.0.0.0:4200:4200"
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://repo:repo@postgres:5432/repo
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      # Default is 5s — asyncpg TimeoutError under slow disks / first connections; see Prefect loop_service warnings.
+      PREFECT_API_DATABASE_CONNECTION_TIMEOUT: "60"
+      # Statement timeout for API DB calls (default 10s); avoids premature timeouts when Postgres is busy.
+      PREFECT_API_DATABASE_TIMEOUT: "60"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:4200/api/ready', timeout=5).read()\"",
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 25s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/app.Dockerfile
+      target: api
+    # Writable bind mount: host ./data/app → container /data/app (same path suffix as the repo).
+    user: "0:0"
+    devices:
+      - nvidia.com/gpu=all
+    ports:
+      - "0.0.0.0:8000:8000"
+    volumes:
+      - ./data/app:/data/app
+      # Dashboard token saves: host ./.env at API WORKDIR (regular file only; see header comment).
+      - ./.env:/app/.env
+    environment:
+      TZ: UTC
+      DATA_ROOT: /data/app
+      DATABASE_URL: sqlite:////data/app/ssot_mcp.db
+      CHROMA_PATH: /data/app/chroma
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
+      GITLAB_BASE_URL: ${GITLAB_BASE_URL:-https://gitlab.com}
+      GITLAB_SSL_VERIFY: ${GITLAB_SSL_VERIFY:-true}
+      GITEA_BASE_URL: ${GITEA_BASE_URL:-https://codeberg.org}
+      GITEA_TOKEN: ${GITEA_TOKEN:-}
+      BITBUCKET_USERNAME: ${BITBUCKET_USERNAME:-}
+      BITBUCKET_TOKEN: ${BITBUCKET_TOKEN:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      SSOT_MCP_CUSTOM_GIT_SOURCES: ${SSOT_MCP_CUSTOM_GIT_SOURCES:-}
+      SSOT_MCP_CUSTOM_GIT_TOKEN: ${SSOT_MCP_CUSTOM_GIT_TOKEN:-}
+      PREFECT_API_URL: http://prefect:4200/api
+      # Browser link for dashboard → Prefect flow run (host/LAN URL; not the in-compose ``prefect`` hostname).
+      PREFECT_UI_URL: ${PREFECT_UI_URL:-http://localhost:4200}
+      PREFECT_DEPLOYMENT_NAME: process_repository/process-repository
+      # High values + default 50 caused git/torch EAGAIN under cgroup pids on modest hosts; raise if you have headroom.
+      WORKFLOW_CONCURRENCY: ${WORKFLOW_CONCURRENCY:-8}
+      SSOT_MCP_HTTP_ENABLED: ${SSOT_MCP_HTTP_ENABLED:-0}
+      SSOT_MCP_SECRET: ${SSOT_MCP_SECRET:-}
+      SSOT_MCP_UI_AUTH_ENABLED: ${SSOT_MCP_UI_AUTH_ENABLED:-0}
+      SSOT_MCP_UI_USERNAME: ${SSOT_MCP_UI_USERNAME:-}
+      SSOT_MCP_UI_PASSWORD_BCRYPT: ${SSOT_MCP_UI_PASSWORD_BCRYPT:-}
+      SSOT_MCP_UI_PASSWORD: ${SSOT_MCP_UI_PASSWORD:-}
+      SSOT_MCP_UI_JWT_SECRET: ${SSOT_MCP_UI_JWT_SECRET:-}
+      # Must match the bind mount so PUT /settings/tokens updates the host file (not a container-only path).
+      SSOT_MCP_DOTENV_PATH: /app/.env
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    depends_on:
+      init-data-dirs:
+        condition: service_completed_successfully
+      prefect:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/app.Dockerfile
+      target: worker
+    # Same as api: host ./data/app → /data/app in container.
+    user: "0:0"
+    devices:
+      - nvidia.com/gpu=all
+    volumes:
+      - ./data/app:/data/app
+      # Match API: host ./.env at WORKDIR (regular file only).
+      - ./.env:/app/.env
+    environment:
+      TZ: UTC
+      DATA_ROOT: /data/app
+      DATABASE_URL: sqlite:////data/app/ssot_mcp.db
+      CHROMA_PATH: /data/app/chroma
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
+      GITLAB_BASE_URL: ${GITLAB_BASE_URL:-https://gitlab.com}
+      GITLAB_SSL_VERIFY: ${GITLAB_SSL_VERIFY:-true}
+      GITEA_BASE_URL: ${GITEA_BASE_URL:-https://codeberg.org}
+      GITEA_TOKEN: ${GITEA_TOKEN:-}
+      BITBUCKET_USERNAME: ${BITBUCKET_USERNAME:-}
+      BITBUCKET_TOKEN: ${BITBUCKET_TOKEN:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      SSOT_MCP_CUSTOM_GIT_SOURCES: ${SSOT_MCP_CUSTOM_GIT_SOURCES:-}
+      SSOT_MCP_CUSTOM_GIT_TOKEN: ${SSOT_MCP_CUSTOM_GIT_TOKEN:-}
+      PREFECT_API_URL: http://prefect:4200/api
+      PREFECT_DEPLOYMENT_NAME: process_repository/process-repository
+      SSOT_MCP_DOTENV_PATH: /app/.env
+      # High values + default 50 caused git/torch EAGAIN under cgroup pids on modest hosts; raise if you have headroom.
+      WORKFLOW_CONCURRENCY: ${WORKFLOW_CONCURRENCY:-8}
+      # Whole-flow wall clock (Prefect); 0 disables. Fails stuck runs (e.g. task_clone Pending); raise for huge embeds.
+      SSOT_MCP_FLOW_TIMEOUT_SECONDS: ${SSOT_MCP_FLOW_TIMEOUT_SECONDS:-10800}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    depends_on:
+      init-data-dirs:
+        condition: service_completed_successfully
+      prefect:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+    ports:
+      - "0.0.0.0:8080:8080"
+    depends_on:
+      - api

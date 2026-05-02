@@ -1,0 +1,73 @@
+SSOT-MCP
+Copyright (c) 2026 ssot-mcp contributors
+
+This project is licensed under the MIT License. See the LICENSE file in this
+repository.
+
+The following third-party software is included in or used by SSOT-MCP
+distributions (source installs, container images, and runtime dependencies).
+This notice is provided for attribution and compliance; it is not a complete
+SPDX bill of materials. For the full transitive dependency tree, inspect
+pyproject.toml, frontend/package-lock.json, and your installed environment.
+
+---
+
+## Application stack (direct / primary)
+
+| Component | Role | License |
+|-----------|------|---------|
+| FastAPI, Uvicorn, Pydantic, SQLAlchemy, httpx, GitPython, PyJWT, bcrypt, tenacity, numpy | Python API and services | MIT, BSD-3-Clause, Apache-2.0 (per package) |
+| Prefect | Workflow orchestration | Apache-2.0 |
+| ChromaDB | Vector store (semantic search) | Apache-2.0 |
+| sentence-transformers | Embedding models loader | Apache-2.0 |
+| PyTorch | Neural network runtime (embeddings) | BSD-3-Clause |
+| MCP Python SDK (`mcp`) | Model Context Protocol server | MIT |
+| Zoekt (`zoekt`, `zoekt-git-index`) | Lexical search binaries (worker image) | Apache-2.0 — https://github.com/sourcegraph/zoekt |
+| React, Vite, Mantine, TanStack Query | Dashboard UI | MIT (and related permissive licenses) |
+
+## Default embedding model (downloaded at runtime)
+
+| Component | Role | License |
+|-----------|------|---------|
+| BAAI/bge-small-en-v1.5 (Hugging Face) | Default SentenceTransformer model | MIT (FlagEmbedding / model card) |
+
+Model weights are not vendored in this repository. Download and use are subject to
+the Hugging Face Hub terms of service. Operators must supply their own HF_TOKEN.
+
+## Container base images (optional compose deployment)
+
+| Image | Role | Terms |
+|-------|------|-------|
+| registry.access.redhat.com/ubi9/*, ubi10/* | Node/nginx/Python/Go build bases | Red Hat Universal Base Image EULA |
+| docker.io/library/postgres:15 | Prefect server database | PostgreSQL License |
+| docker.io/prefecthq/prefect:2-latest | Prefect server | Apache-2.0 (Prefect software) |
+| docker.io/library/alpine:3.20 | Init helper | Alpine and bundled packages |
+
+SSOT-MCP application source remains MIT; base image terms apply to the OS/runtime
+layers in published container images.
+
+## GPU / CUDA builds (when CUDA PyTorch is installed)
+
+CUDA-enabled PyTorch installs may pull NVIDIA proprietary runtime packages
+(for example nvidia-cublas, nvidia-cudnn, nvidia-nccl). Those components are
+governed by the NVIDIA Software License Agreement and related notices, not by
+this project's MIT license. CPU-only installs avoid most NVIDIA redistributables.
+
+## Weak copyleft (transitive, unmodified wheels)
+
+Some dependencies use the Mozilla Public License 2.0 (file-level), including
+orjson and tqdm when pulled in by ChromaDB or Prefect. Using unmodified wheels
+as libraries does not change the MIT license on SSOT-MCP source code.
+
+## Operator responsibility (indexed content)
+
+SSOT-MCP clones and indexes Git repositories chosen by the operator. Your MIT
+license to this software does not grant rights to third-party code stored in
+indexes. Ensure you have permission to clone, copy, and search that material
+under applicable law, employment agreements, and Git host terms of service.
+
+## Trademarks
+
+Product and company names (Cursor, GitHub, GitLab, Hugging Face, Prefect, Red
+Hat, Sourcegraph, and others) are trademarks of their respective owners. This
+project is not affiliated with or endorsed by them unless explicitly stated.

@@ -1,0 +1,37 @@
+{
+  "files.exclude": {
+    "__pycache__": true,
+    "**/__pycache__": true,
+    "**/*.pyc": true,
+    "**/*.pyo": true,
+    "**/*.egg-info": true,
+    "**/.eggs": true,
+    "**/.pytest_cache": true,
+    "**/.mypy_cache": true,
+    "**/.ruff_cache": true,
+    "**/.hypothesis": true,
+    "**/.tox": true,
+    "**/.nox": true,
+    "**/htmlcov": true,
+    "**/.coverage": true,
+    "**/coverage.xml": true,
+    "**/.ipynb_checkpoints": true,
+    "**/__pypackages__": true
+  },
+  "search.exclude": {
+    "**/__pycache__": true,
+    "**/*.egg-info": true,
+    "**/.eggs": true,
+    "**/.pytest_cache": true,
+    "**/.mypy_cache": true,
+    "**/.ruff_cache": true,
+    "**/.hypothesis": true,
+    "**/.tox": true,
+    "**/.nox": true,
+    "**/htmlcov": true,
+    "**/.coverage": true,
+    "**/coverage.xml": true,
+    "**/.ipynb_checkpoints": true,
+    "**/__pypackages__": true
+  }
+}
