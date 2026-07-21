@@ -4,6 +4,10 @@
 
 Ingest GitHub or GitLab organizations or individual repositories, run a **Prefect** pipeline per repo (**clone → chunk → embed → index → cross-deps**), then search through **Chroma** (semantic) and **Zoekt** (lexical) via a **dashboard**, **REST/WebSocket API**, or **MCP**.
 
+## Demo
+
+[![Demo](https://img.youtube.com/vi/vAMQ8tqVxHU/maxresdefault.jpg)](https://youtu.be/vAMQ8tqVxHU)
+
 ## Requirements
 
 | Category | What you need |
