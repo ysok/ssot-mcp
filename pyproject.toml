@@ -46,7 +46,7 @@ dependencies = [
   "sentence-transformers>=3.0",
   "torch>=2.2",
   "PyJWT>=2.8",
-  "bcrypt>=4.1",
+  "bcrypt>=5.0.0",
   "tenacity>=8.2",
 ]
 
